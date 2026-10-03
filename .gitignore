@@ -1,0 +1,4 @@
+*.bak.*
+.env*
+.typesafe_env
+.DS_Store
