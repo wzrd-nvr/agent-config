@@ -4,9 +4,6 @@
 
 input=$(cat)
 
-# Debug: dump raw input to temp file (remove after debugging)
-echo "$input" > /tmp/claude-statusline-debug.json
-
 # ── Colors ──
 RST='\033[0m'
 BOLD='\033[1m'
