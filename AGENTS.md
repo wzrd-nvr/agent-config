@@ -84,5 +84,6 @@ normal prose.
 
 # Environment
 
-`TYPESAFE_API_KEY` (TypeSafe / Jev API) is exported from `~/.typesafe_env`, sourced by `~/.zshrc`.
-Non-interactive shells may not have it; run `source ~/.typesafe_env` first. Never print the key.
+API keys listed in `~/agent-config/keys.txt` (such as `TYPESAFE_API_KEY` for the TypeSafe / Jev API)
+are exported from `~/.agent-keys`, sourced by `~/.zshrc`. Non-interactive shells may not have them;
+run `source ~/.agent-keys` first. Never print a key.

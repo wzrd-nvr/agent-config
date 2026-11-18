@@ -1,7 +1,7 @@
 // <SKILL_DIR>/scripts/migrate-once.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseNote, serializeNote, slugify } from './lib.mjs';
+import { parseNote, serializeNote, slugify, DEFAULT_VAULT } from './lib.mjs';
 import { buildIndex } from './build-index.mjs';
 
 const ORPHANS = new Set([
@@ -88,8 +88,7 @@ export function migrate(vault) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const vault = process.env.VAULT_DIR
-    || '/Users/anivar/.claude/projects/-Users-anivar-Documents-GitHub-dash/memory';
+  const vault = DEFAULT_VAULT;
   const { moves, unresolved } = migrate(vault);
   console.log(`Migrated ${moves.length} notes.`);
   for (const m of moves) console.log(`  ${m.from} -> ${m.to}`);

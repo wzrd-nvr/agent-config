@@ -12,6 +12,7 @@ machine.sh         applies this machine's choices from the catalog
 skills/<name>/     custom skills, one folder each
 keys.txt           names of the API keys agents expect (never the values)
 keys.sh            stores those keys on this machine
+third-party-skills.txt  skills installed from other repos with the skills CLI
 link.sh            creates the symlinks, then runs machine.sh
 ```
 
@@ -25,9 +26,11 @@ zsh ~/agent-config/keys.sh
 
 Then restart Claude Code and Codex.
 
-Third-party skills (Vercel's agent-skills, apple-design, find-skills) are installed with the
-`skills` CLI into `~/.agents/skills` and are not copied here. Reinstall them per machine with
-`npx skills add <source>`.
+Third-party skills listed in `third-party-skills.txt` are installed by `link.sh` with the `skills`
+CLI into `~/.agents/skills`, linked for Claude Code and Codex. Add a line there to share another.
+
+If this machine uses memory-vault, run `zsh ~/.claude/skills/memory-vault/install.sh` once to
+create the vault and register its hooks in the Dash repo.
 
 `link.sh` points these at the repo:
 
@@ -110,14 +113,3 @@ without asking.
 
 Never commit a key value, `.agent-keys`, or any `.env` file. If a key is exposed anywhere,
 revoke it with its provider and run `keys.sh NAME` with a new one.
-
-### Moving from `~/.typesafe_env`
-
-Machines set up before `keys.sh` existed keep the TypeSafe key in `~/.typesafe_env`. In a new
-terminal, where that key is already exported, run `zsh ~/agent-config/keys.sh` to copy it into
-`~/.agent-keys`. Then remove the old file and its line in `~/.zshrc`:
-
-```zsh
-rm ~/.typesafe_env
-sed -i '' '/typesafe_env/d' ~/.zshrc
-```

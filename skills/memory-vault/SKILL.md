@@ -5,7 +5,8 @@ description: Maintain the Dash Obsidian memory vault — capture notes, keep the
 
 # Memory Vault
 
-Vault: `/Users/anivar/.claude/projects/-Users-anivar-Documents-GitHub-dash/memory`
+Vault: `~/.claude/projects/<Dash repo path with every non-alphanumeric character as ->/memory`
+(override with `VAULT_DIR`). Dash repo: `~/Documents/GitHub/dash` (override with `DASH_REPO`).
 Scripts: `~/.claude/skills/memory-vault/scripts`
 
 Notes obey: `filename == frontmatter name == wikilink target` (kebab-case). Layout:
@@ -36,8 +37,8 @@ node ~/.claude/skills/memory-vault/scripts/lint.mjs   # must print "lint OK"
 ```
 Then commit:
 ```bash
-git -C /Users/anivar/.claude/projects/-Users-anivar-Documents-GitHub-dash/memory add -A
-git -C /Users/anivar/.claude/projects/-Users-anivar-Documents-GitHub-dash/memory commit -m "memory: <what changed>"
+git -C <vault> add -A
+git -C <vault> commit -m "memory: <what changed>"
 ```
 
 ### recall
@@ -50,7 +51,7 @@ node ~/.claude/skills/memory-vault/scripts/recall.mjs "optional topic"
 
 ### sync-issues  (read-only mirror of GitHub issues)
 Pulls OPEN issues from the Dash repo into the vault as `type: issue` notes so recall surfaces
-them. Label an issue `branch:<name>` (or add a `Branch: <name>` line in the body) to scope it to
+them. Label an issue `branch:<name>` to scope it to
 that branch's folder; otherwise it lands in `global/`. Closed issues move to `archive/` on
 re-sync. Never writes to GitHub. Requires an authenticated `gh`.
 ```bash
@@ -66,7 +67,9 @@ node ~/.claude/skills/memory-vault/scripts/review.mjs
 ```
 
 ## Automation (hooks — Unit C)
-Registered in the Dash repo's `.claude/settings.local.json` (gitignored) + `.git/hooks/post-merge`:
+Registered in the Dash repo's `.claude/settings.local.json` (gitignored) + `.git/hooks/post-merge`.
+On a new machine, run `zsh ~/.claude/skills/memory-vault/install.sh [dash-repo-path]` once to
+create the vault and register both:
 - **SessionStart** → injects ranked recall for the current branch, this tools cheatsheet, and the
   inline capture contract; kicks a detached GitHub-issue mirror refresh (skipped if `gh` is
   unauthenticated).

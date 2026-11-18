@@ -25,3 +25,10 @@ for skill in "$repo"/skills/*(N/); do
 done
 
 zsh "$repo/machine.sh"
+
+while read -r name source; do
+  [[ -z $name || $name == \#* || -d ~/.agents/skills/$name ]] && continue
+  echo "Installing third-party skill $name from $source"
+  npx -y skills add $source --skill $name --global --agent claude-code codex --yes </dev/null >/dev/null 2>&1 \
+    || echo "Could not install $name; run: npx skills add $source --skill $name --global"
+done < "$repo/third-party-skills.txt"

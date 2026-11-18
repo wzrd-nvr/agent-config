@@ -51,3 +51,17 @@ test('malformed verified date does not throw and is not stale', () => {
   const r = noteStaleness(note({ type: 'project', sources: 'a.js', verified: 'not-a-date' }), dir);
   assert.notEqual(r.status, 'stale'); // degrades to ok, no throw
 });
+
+test('source names are never run through a shell', () => {
+  const name = '$(touch pwned)';
+  const { dir } = tmpRepoWithFile(name, 'x');
+  noteStaleness(note({ type: 'project', sources: name, verified: '2026-06-01' }), dir);
+  assert.equal(fs.existsSync(path.join(dir, 'pwned')), false);
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'pwned')), false);
+});
+
+test('sources outside the repo count as missing', () => {
+  const { dir } = tmpRepoWithFile('a.js', 'x');
+  const r = noteStaleness(note({ type: 'project', sources: '../a.js', verified: '2026-06-01' }), dir);
+  assert.deepEqual(r.missing, ['../a.js']);
+});

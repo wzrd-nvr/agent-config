@@ -24,13 +24,13 @@ function safeBranch(branch) {
   return valid ? branch : '';
 }
 
+// Only labels scope an issue to a branch: applying one needs triage access, unlike writing an issue body.
 function branchFromIssue(issue) {
   for (const l of issue.labels || []) {
     const m = /^branch:(.+)$/.exec(l.name || '');
     if (m) return safeBranch(m[1].trim());
   }
-  const bm = /(^|\n)\s*Branch:\s*(.+)\s*(\n|$)/i.exec(issue.body || '');
-  return bm ? safeBranch(bm[2].trim()) : '';
+  return '';
 }
 
 export function issueToNote(issue) {

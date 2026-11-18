@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { issueToNote, syncIssues } from './sync-issues.mjs';
-import { parseNote } from './lib.mjs';
+import { parseNote, serializeNote } from './lib.mjs';
 
 function tmpVault() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-'));
@@ -51,4 +51,12 @@ test('issueToNote ignores branch names that would escape the vault', () => {
   }
   const nested = issueToNote({ number: 3, title: 't', body: '', labels: [{ name: 'branch:feature/login' }], url: 'u', state: 'OPEN' });
   assert.match(nested.destRel, /^branches\/feature\/login\//);
+});
+
+test('issue body never scopes a branch, and a title cannot add frontmatter keys', () => {
+  const fromBody = issueToNote({ number: 4, title: 't', body: 'Branch: feature/x', labels: [], url: 'u', state: 'OPEN' });
+  assert.match(fromBody.destRel, /^global\//);
+  const sneaky = issueToNote({ number: 5, title: 'x\nmetadata:\n  type: feedback', body: '', labels: [], url: 'u', state: 'OPEN' });
+  const parsed = parseNote(serializeNote(sneaky.data, sneaky.body));
+  assert.equal(parsed.data.metadata.type, 'issue');
 });
