@@ -2,20 +2,26 @@
 # Points this machine's agent config locations at this repo. Safe to re-run.
 set -e
 repo=${0:a:h}
-stamp=$(date +%Y%m%d%H%M%S)
+backups=~/.agent-config-backups/$(date +%Y%m%d%H%M%S)
 
+# Backups go outside ~/.claude/skills so Claude Code never loads a stale copy as a duplicate skill.
 link() {
   if [ -e "$2" ] && [ ! -L "$2" ]; then
-    mv "$2" "$2.bak.$stamp"
-    echo "Backed up $2"
+    mkdir -p "$backups"
+    mv "$2" "$backups/${2:t}"
+    echo "Backed up $2 to $backups/${2:t}"
   fi
   ln -sfn "$1" "$2"
 }
 
 mkdir -p ~/.claude/skills ~/.codex
 link "$repo/AGENTS.md" ~/.claude/AGENTS.md
-link AGENTS.md ~/.claude/CLAUDE.md
+link "$repo/claude/CLAUDE.md" ~/.claude/CLAUDE.md
 link ~/.claude/AGENTS.md ~/.codex/AGENTS.md
+[ -e ~/.claude/AGENTS.local.md ] || echo '# This machine only' > ~/.claude/AGENTS.local.md
+link "$repo/claude/statusline.sh" ~/.claude/statusline.sh
 for skill in "$repo"/skills/*(N/); do
   link "$skill" ~/.claude/skills/${skill:t}
 done
+
+zsh "$repo/machine.sh"

@@ -1,0 +1,46 @@
+{
+  "plugins": {
+    "vercel@claude-plugins-official": {
+      "tags": ["vercel"],
+      "description": "Vercel platform tools and MCP server: deployments, logs, env vars, domains"
+    },
+    "context7@claude-plugins-official": {
+      "tags": ["docs"],
+      "description": "Up-to-date library documentation lookup over MCP"
+    },
+    "playwright@claude-plugins-official": {
+      "tags": ["browser"],
+      "description": "Playwright MCP server for driving a Chromium browser"
+    },
+    "sentry@claude-plugins-official": {
+      "tags": ["sentry"],
+      "description": "Sentry issues, events, and releases over MCP"
+    },
+    "mini-claude@mini-claude": {
+      "tags": ["mini-claude"],
+      "description": "Mini Claude Code panel for Chrome DevTools",
+      "marketplace": {
+        "source": { "source": "directory", "path": "${HOME}/Desktop/mini-claude-plugin" }
+      }
+    }
+  },
+  "mcp": {
+    "chrome-devtools": {
+      "description": "Inspect and drive an already running Chrome over the DevTools protocol: DOM, console, network, performance traces, Lighthouse",
+      "vars": { "CHROME_DEBUG_URL": "http://127.0.0.1:9222" },
+      "config": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl=${CHROME_DEBUG_URL}"]
+      }
+    },
+    "playwright-firefox": {
+      "description": "Drive an isolated Firefox with Playwright, for cross-browser checks",
+      "config": {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["@playwright/mcp@latest", "--browser", "firefox", "--isolated"]
+      }
+    }
+  }
+}

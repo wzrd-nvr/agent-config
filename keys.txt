@@ -1,0 +1,3 @@
+# One API key per line: NAME  WHERE_TO_GET_IT  DESCRIPTION
+# Names only. Never put a key value in this repo.
+TYPESAFE_API_KEY  https://console.typesafe.ai/keys  TypeSafe / Jev API

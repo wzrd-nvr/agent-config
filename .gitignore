@@ -2,3 +2,5 @@
 .env*
 .typesafe_env
 .DS_Store
+.agent-keys
+__pycache__/
