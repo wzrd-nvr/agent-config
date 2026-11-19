@@ -14,7 +14,7 @@ link() {
   ln -sfn "$1" "$2"
 }
 
-mkdir -p ~/.claude/skills ~/.codex
+mkdir -p ~/.claude/skills ~/.agents/skills ~/.codex
 link "$repo/AGENTS.md" ~/.claude/AGENTS.md
 link "$repo/claude/CLAUDE.md" ~/.claude/CLAUDE.md
 link ~/.claude/AGENTS.md ~/.codex/AGENTS.md
@@ -22,6 +22,8 @@ link ~/.claude/AGENTS.md ~/.codex/AGENTS.md
 link "$repo/claude/statusline.sh" ~/.claude/statusline.sh
 for skill in "$repo"/skills/*(N/); do
   link "$skill" ~/.claude/skills/${skill:t}
+  # Codex and other agents that follow the shared convention read ~/.agents/skills.
+  link "$skill" ~/.agents/skills/${skill:t}
 done
 
 while read -r name source; do

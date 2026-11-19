@@ -74,6 +74,7 @@ CLI into `~/.agents/skills`, linked for Claude Code and Codex. Add a line there 
 ~/.codex/AGENTS.md       -> ~/.claude/AGENTS.md
 ~/.claude/statusline.sh  -> ~/agent-config/claude/statusline.sh
 ~/.claude/skills/<name>  -> ~/agent-config/skills/<name>
+~/.agents/skills/<name>  -> ~/agent-config/skills/<name>   (Codex and other agents)
 ```
 
 `claude/CLAUDE.md` imports the shared `AGENTS.md`, then the generated
