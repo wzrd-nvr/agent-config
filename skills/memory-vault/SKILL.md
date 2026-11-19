@@ -6,7 +6,7 @@ description: Maintain the Dash Obsidian memory vault — capture notes, keep the
 # Memory Vault
 
 Vault: `~/.claude/projects/<Dash repo path with every non-alphanumeric character as ->/memory`
-(override with `VAULT_DIR`). Dash repo: `~/Documents/GitHub/dash` (override with `DASH_REPO`).
+(override with `VAULT_DIR`). Dash repo: `DASH_REPO`, or the current directory when unset.
 Scripts: `~/.claude/skills/memory-vault/scripts`
 
 Notes obey: `filename == frontmatter name == wikilink target` (kebab-case). Layout:
@@ -68,7 +68,7 @@ node ~/.claude/skills/memory-vault/scripts/review.mjs
 
 ## Automation (hooks — Unit C)
 Registered in the Dash repo's `.claude/settings.local.json` (gitignored) + `.git/hooks/post-merge`.
-On a new machine, run `zsh ~/.claude/skills/memory-vault/install.sh [dash-repo-path]` once to
+On a new machine, run `zsh ~/.claude/skills/memory-vault/install.sh <dash-repo-path>` once to
 create the vault and register both:
 - **SessionStart** → injects ranked recall for the current branch, this tools cheatsheet, and the
   inline capture contract; kicks a detached GitHub-issue mirror refresh (skipped if `gh` is

@@ -18,19 +18,53 @@ link.sh            creates the symlinks, then runs machine.sh
 
 ## Set up a new machine
 
-```zsh
-git clone https://github.com/wzrd-nvr/agent-config.git ~/agent-config
-zsh ~/agent-config/link.sh
-zsh ~/agent-config/keys.sh
-```
+1. Install the prerequisites:
+   - `git` and `gh`, logged in with `gh auth login` (the repo is private)
+   - `jq` (`brew install jq` on macOS)
+   - Node and npm, for plugins, third-party skills, and prettier
+   - Claude Code, logged in. Codex is optional; if it is installed it is configured too.
 
-Then restart Claude Code and Codex.
+2. Clone and link. Keep the clone at `~/agent-config`; the scripts and hooks expect that path.
+
+   ```zsh
+   git clone https://github.com/wzrd-nvr/agent-config.git ~/agent-config
+   zsh ~/agent-config/link.sh
+   zsh ~/agent-config/keys.sh
+   ```
+
+   `link.sh` links the instructions, skills, and status line, installs the third-party skills and
+   base plugins, and installs prettier if it is missing. `keys.sh` asks for each API key with
+   hidden input.
+
+3. Choose this machine's tools. Nothing optional is on by default:
+
+   ```zsh
+   zsh ~/agent-config/machine.sh profile add docs        # context7
+   zsh ~/agent-config/machine.sh profile add browser     # playwright plugin
+   zsh ~/agent-config/machine.sh mcp on chrome-devtools  # a standalone MCP server
+   zsh ~/agent-config/machine.sh status                  # what is on, undecided, or failing
+   ```
+
+   MCP servers left undecided are offered by agents when a task could use them.
+
+4. Optional:
+   - Instructions for this machine only go in `~/.claude/AGENTS.local.md`.
+   - Settings, plugins, or marketplaces that exist only on this machine (for example a plugin in a
+     local folder) go in the `settings` block of `~/.claude/machine.json`; re-run `machine.sh`.
+   - For memory-vault, run `zsh ~/.claude/skills/memory-vault/install.sh <path-to-dash-repo>` once
+     to create the vault and register its hooks. Vault notes stay on each machine.
+   - To push from this machine, set the repo's commit email to your GitHub noreply address:
+     `git -C ~/agent-config config user.email <id>+<user>@users.noreply.github.com`.
+
+5. Restart Claude Code and Codex.
+
+After a `git pull`, run `zsh ~/agent-config/machine.sh` to apply catalog or settings changes.
+Edits to `AGENTS.md` and skills apply without it, because those are symlinks. If `link.sh` or
+`machine.sh` ends with `NEEDS ATTENTION`, each item lists the command that fixes it, and agents
+mention them at the start of the next session.
 
 Third-party skills listed in `third-party-skills.txt` are installed by `link.sh` with the `skills`
 CLI into `~/.agents/skills`, linked for Claude Code and Codex. Add a line there to share another.
-
-If this machine uses memory-vault, run `zsh ~/.claude/skills/memory-vault/install.sh` once to
-create the vault and register its hooks in the Dash repo.
 
 `link.sh` points these at the repo:
 

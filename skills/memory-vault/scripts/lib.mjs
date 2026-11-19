@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const DEFAULT_REPO = process.env.DASH_REPO
-  || path.join(os.homedir(), 'Documents', 'GitHub', 'dash');
+// Hooks set DASH_REPO; run by hand, the scripts expect to be started from the Dash checkout.
+export const DEFAULT_REPO = process.env.DASH_REPO || process.cwd();
 // Claude Code keeps per-project data under ~/.claude/projects/<project path with separators as dashes>.
 export const DEFAULT_VAULT = process.env.VAULT_DIR
   || path.join(os.homedir(), '.claude', 'projects', DEFAULT_REPO.replace(/[^A-Za-z0-9]/g, '-'), 'memory');

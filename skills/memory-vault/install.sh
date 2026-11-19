@@ -1,10 +1,11 @@
 #!/bin/zsh
 # Wires memory-vault into a project on this machine: creates the vault if missing, registers the
 # Claude Code hooks in <repo>/.claude/settings.local.json, and installs the git post-merge hook.
-#   zsh install.sh [path-to-dash-repo]    defaults to ~/Documents/GitHub/dash. Safe to re-run.
+#   zsh install.sh <path-to-dash-repo>    Safe to re-run.
 set -e
 skill=${0:A:h}
-repo=${1:-~/Documents/GitHub/dash}
+[ -n "$1" ] || { echo "usage: zsh install.sh <path-to-dash-repo>"; exit 1; }
+repo=$1
 repo=${repo:A}
 [ -d $repo/.git ] || { echo "$repo is not a git repository"; exit 1; }
 

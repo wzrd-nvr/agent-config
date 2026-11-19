@@ -15,13 +15,6 @@
     "sentry@claude-plugins-official": {
       "tags": ["sentry"],
       "description": "Sentry issues, events, and releases over MCP"
-    },
-    "mini-claude@mini-claude": {
-      "tags": ["mini-claude"],
-      "description": "Mini Claude Code panel for Chrome DevTools",
-      "marketplace": {
-        "source": { "source": "directory", "path": "${HOME}/Desktop/mini-claude-plugin" }
-      }
     }
   },
   "mcp": {
