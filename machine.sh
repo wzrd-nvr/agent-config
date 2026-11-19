@@ -119,6 +119,9 @@ sync_codex_mcp() {
     else
       add_args=(--url "$(jq -r .url <<<$config)")
     fi
+    [[ -n $have ]] && jq -e --argjson want "$config" '
+      def shape: if (.type // "stdio") == "stdio" then {command, args: (.args // []), env: (.env // {})} else {url} end;
+      (.transport | shape) == ($want | shape)' <<<$have >/dev/null && continue
     [[ -n $have ]] && codex mcp remove $name >/dev/null
     if codex mcp add $name "${add_args[@]}" >/dev/null; then
       [[ -n $have ]] || echo "Codex: enabled MCP $name"
@@ -191,7 +194,7 @@ case "$1 $2" in
   "status ") [ -e $context ] || sync_all; cat $context ;;
   "mcp on")
     require_in_catalog mcp $3
-    vars=$(printf '%s\n' "${@[4,-1]}" | jq -R 'select(contains("=")) | {(split("=")[0]): (split("=")[1:] | join("="))}' | jq -s 'add // {}')
+    vars=$(jq -n '$ARGS.positional | map(select(contains("=")) | split("=") | {(.[0]): (.[1:] | join("="))}) | add // {}' --args "${@[4,-1]}")
     edit_machine --arg n $3 --argjson v "$vars" '.mcp[$n].enabled = true | .mcp[$n].vars = ((.mcp[$n].vars // {}) + $v)'
     sync_all ;;
   "mcp off")  require_in_catalog mcp $3; edit_machine --arg n $3 '.mcp[$n].enabled = false'; sync_all ;;

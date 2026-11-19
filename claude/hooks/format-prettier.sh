@@ -5,5 +5,5 @@ file=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty')
 [[ $file == *.(ts|tsx|js|jsx|mjs|cjs) ]] || exit 0
 prettier=$(command -v prettier) || exit 0
 [[ $prettier == */node_modules/.bin/* ]] && exit 0
-$prettier --write $file >/dev/null 2>&1
+$prettier --write -- $file >/dev/null 2>&1
 exit 0
