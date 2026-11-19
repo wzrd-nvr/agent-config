@@ -6,7 +6,7 @@ so an edit on one machine reaches the others with `git pull`.
 
 ```
 AGENTS.md          global agent instructions
-claude/            Claude Code base settings, CLAUDE.md, and statusline.sh
+claude/            Claude Code base settings, CLAUDE.md, statusline.sh, and hook scripts
 catalog.json       every plugin and MCP server a machine can opt into
 machine.sh         applies this machine's choices from the catalog
 skills/<name>/     custom skills, one folder each
@@ -74,7 +74,8 @@ records its own choices in `~/.claude/machine.json`, which is never committed:
 
 `machine.sh` writes `~/.claude/settings.json` from the base settings plus those choices, installs
 any enabled plugin that is missing (adding its marketplace first), adds or removes the chosen MCP
-servers in both Claude Code and Codex, and writes `~/.claude/machine-context.md`. That file tells
+servers in both Claude Code and Codex, installs prettier globally for the format hook if it is
+missing, and writes `~/.claude/machine-context.md`. That file tells
 agents which servers are enabled, which are undecided (agents ask before enabling one when a task
 needs it), and anything that failed. Failures are also printed, and the script exits non-zero.
 

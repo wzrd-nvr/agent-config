@@ -171,6 +171,11 @@ sync_all() {
   write_settings
   sync_claude_mcp
   sync_codex_mcp
+  if ! command -v prettier >/dev/null; then
+    echo "Installing prettier globally for the format hook"
+    npm install --global prettier >/dev/null 2>&1 \
+      || flagged+=("prettier is not installed, so edits are not auto-formatted; run: npm install --global prettier")
+  fi
   write_context
   if (( ${#flagged} )); then
     echo

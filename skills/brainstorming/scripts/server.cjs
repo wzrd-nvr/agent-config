@@ -135,9 +135,13 @@ function initialToken() {
   }
   if (TOKEN_FILE) {
     try {
+      // Reuse a saved key only from a regular file this user owns and nobody else can read.
+      const st = fs.lstatSync(TOKEN_FILE);
+      const ownedPrivateFile = st.isFile() && (st.mode & 0o077) === 0
+        && (typeof process.getuid !== 'function' || st.uid === process.getuid());
+      if (!ownedPrivateFile) throw new Error('untrusted token file');
       const t = fs.readFileSync(TOKEN_FILE, 'utf-8').trim();
       if (/^[0-9a-f]{32,}$/i.test(t)) {
-        chmodOwnerOnly(TOKEN_FILE);
         return { value: t, source: 'file' };
       }
     } catch (e) { /* no prior token recorded */ }

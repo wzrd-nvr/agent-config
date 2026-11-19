@@ -110,17 +110,21 @@ fi
 # keep everything this script and the server create owner-only.
 umask 077
 
-# Generate unique session directory
-SESSION_ID="$$-$(date +%s)"
-
+# mktemp creates a new owner-only directory with an unpredictable name, so nothing can be planted
+# in it beforehand.
 if [[ -n "$PROJECT_DIR" ]]; then
-  SESSION_DIR="${PROJECT_DIR}/.superpowers/brainstorm/${SESSION_ID}"
+  mkdir -p "${PROJECT_DIR}/.superpowers/brainstorm"
+  SESSION_DIR="$(mktemp -d "${PROJECT_DIR}/.superpowers/brainstorm/session-XXXXXXXX")" || exit 1
   # Persist the bound port and key per project so a restart reuses them and an
   # already-open browser tab reconnects to the same URL with a valid cookie.
-  export BRAINSTORM_PORT_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-port"
-  export BRAINSTORM_TOKEN_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-token"
+  # They live in this user's cache, never in the project, where a cloned repo could plant a key.
+  project_key="$(printf '%s' "$(cd "$PROJECT_DIR" && pwd -P)" | shasum -a 256 | cut -c1-16)"
+  CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/brainstorm/${project_key}"
+  mkdir -p "$CACHE_DIR" && chmod 700 "$CACHE_DIR"
+  export BRAINSTORM_PORT_FILE="${CACHE_DIR}/last-port"
+  export BRAINSTORM_TOKEN_FILE="${CACHE_DIR}/last-token"
 else
-  SESSION_DIR="/tmp/brainstorm-${SESSION_ID}"
+  SESSION_DIR="$(mktemp -d /tmp/brainstorm-XXXXXXXX)" || exit 1
 fi
 
 STATE_DIR="${SESSION_DIR}/state"
@@ -128,7 +132,6 @@ PID_FILE="${STATE_DIR}/server.pid"
 LOG_FILE="${STATE_DIR}/server.log"
 SERVER_ID_FILE="${STATE_DIR}/server-instance-id"
 
-# Create fresh session directory with content and state peers
 mkdir -p "${SESSION_DIR}/content" "$STATE_DIR"
 
 SERVER_ID=""
@@ -140,13 +143,6 @@ if ! [[ "$SERVER_ID" =~ ^[A-Za-z0-9_-]{32,64}$ ]]; then
 fi
 printf '%s\n' "$SERVER_ID" > "$SERVER_ID_FILE"
 chmod 600 "$SERVER_ID_FILE" 2>/dev/null || true
-
-# Kill any existing server
-if [[ -f "$PID_FILE" ]]; then
-  old_pid=$(cat "$PID_FILE")
-  kill "$old_pid" 2>/dev/null
-  rm -f "$PID_FILE"
-fi
 
 cd "$SCRIPT_DIR" || exit 1
 
