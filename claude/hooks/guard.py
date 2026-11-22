@@ -308,8 +308,10 @@ def parse_bracket(pattern, start):
     i = start + 1
     negated = i < len(pattern) and pattern[i] in "!^"
     i += negated
-    # ("plain", c) can take part in a range; ("literal", c) came from [=c=] or
-    # [.c.] and is always just that character; ("set", chars); ("any", None).
+    # ("plain", c) and ("collating", c) from [.c.] are ordinary range
+    # endpoints; ("equivalence", c) from [=c=] is a single character whose
+    # behavior as a range endpoint varies between shells; ("set", chars);
+    # ("any", None).
     members = []
     first = True
     while i < len(pattern) and (pattern[i] != "]" or first):
@@ -324,7 +326,7 @@ def parse_bracket(pattern, start):
                 chars = POSIX_CLASSES.get(name)
                 members.append(("set", chars) if chars else ("any", None))
             elif len(name) == 1:
-                members.append(("literal", name))
+                members.append(("collating" if delimiter == "." else "equivalence", name))
             else:
                 members.append(("any", None))
             i = close + 2
@@ -334,21 +336,29 @@ def parse_bracket(pattern, start):
     if i >= len(pattern):
         return None
 
-    chars, matches_anything, k = set(), False, 0
+    # Where shells disagree (an equivalence class as a range endpoint, a
+    # reversed range), take the union of the readings. For a negated set a
+    # union would shrink what matches, so the whole bracket matches anything.
+    endpoint_kinds = ("plain", "collating", "equivalence")
+    chars, matches_anything, ambiguous, k = set(), False, False, 0
     while k < len(members):
         kind, value = members[k]
         is_range = (
-            kind in ("plain", "literal")
+            kind in endpoint_kinds
             and k + 2 < len(members)
             and members[k + 1] == ("plain", "-")
-            and members[k + 2][0] in ("plain", "literal")
+            and members[k + 2][0] in endpoint_kinds
         )
         if is_range:
-            low, high = ord(value), ord(members[k + 2][1])
-            if high - low > MAX_BRACKET_RANGE:
+            end_kind, end = members[k + 2]
+            low, high = ord(value), ord(end)
+            if "equivalence" in (kind, end_kind) or high < low:
+                ambiguous = True
+                chars.update((value, "-", end))
+            if abs(high - low) > MAX_BRACKET_RANGE:
                 matches_anything = True
             else:
-                chars.update(chr(c) for c in range(low, high + 1))
+                chars.update(chr(c) for c in range(min(low, high), max(low, high) + 1))
             k += 3
             continue
         if kind == "any":
@@ -359,7 +369,7 @@ def parse_bracket(pattern, start):
             chars.add(value)
         k += 1
 
-    if matches_anything or (negated and not chars):
+    if matches_anything or (negated and (ambiguous or not chars)):
         return ".", i + 1
     if not chars:
         return "(?!)", i + 1
