@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run with: python3 ~/agent-config/claude/hooks/test_guard.py"""
 import importlib.util
+import io
 import json
 import pathlib
 import subprocess
@@ -114,6 +115,35 @@ class SecondReviewBypass(unittest.TestCase):
         self.assertEqual(decision('grep "deploy --prod" src'), "allow")
 
 
+class ThirdReviewBypass(unittest.TestCase):
+    def test_stray_git_token_does_not_enable_message_exemption(self):
+        self.assertEqual(decision("rm -m -rf x git"), "deny")
+        self.assertEqual(decision("vercel deploy -m --prod git"), "ask")
+
+    def test_message_flag_before_subcommand_is_not_exempt(self):
+        self.assertEqual(decision("git -m 'rm -rf x' status"), "deny")
+
+    def test_ansi_c_escapes_decode_like_bash(self):
+        for command in [
+            "$'\\u72m' -rf x",
+            "$'\\x72\\x6d' -rf x",
+            "$'\\162\\155' -rf x",
+            "$'r\\x6D' -rf x",
+            "r$'\\U6d' -rf x",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_message_exemption_still_covers_real_messages(self):
+        for command in [
+            "git -C repo commit -m 'notes on rm -rf'",
+            "git tag -a v1 -m 'drop table cleanup'",
+            "gh pr comment 3 --body 'stop running rm -rf in CI'",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "allow")
+
+
 class Ask(unittest.TestCase):
     cases = [
         "vercel deploy --prod",
@@ -171,6 +201,26 @@ class HookProtocol(unittest.TestCase):
 
     def test_malformed_input_is_ignored(self):
         self.assertEqual(self.run_hook("not json"), "")
+
+    def test_undecodable_ansi_c_string_asks(self):
+        out = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "$'\\UFFFFFFFF' x"}}))
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_crash_while_deciding_asks_instead_of_allowing(self):
+        original_decide, original_stdin, original_stdout = guard.decide, sys.stdin, sys.stdout
+
+        def broken(command):
+            raise RuntimeError("boom")
+
+        try:
+            guard.decide = broken
+            sys.stdin = io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
+            sys.stdout = io.StringIO()
+            self.assertEqual(guard.main(), 0)
+            out = sys.stdout.getvalue()
+        finally:
+            guard.decide, sys.stdin, sys.stdout = original_decide, original_stdin, original_stdout
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
 
 
 if __name__ == "__main__":

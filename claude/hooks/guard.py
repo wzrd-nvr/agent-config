@@ -14,7 +14,6 @@ sandbox: eval, variables used as command names, base64-decoded payloads,
 scripts written to disk and run later, and similar indirection are out of its
 reach.
 """
-import codecs
 import json
 import re
 import shlex
@@ -59,21 +58,55 @@ UNSAFE_FLAGS = {"-i", "--in-place", "-delete", "-exec"}
 # the words "delete from" is not a deletion. Only git and gh get this
 # exemption, and command substitutions inside a body are still checked,
 # because the shell runs those.
-MESSAGE_COMMANDS = {"git", "gh"}
+GIT_MESSAGE_SUBCOMMANDS = {"commit", "tag", "merge", "notes", "stash"}
+GH_MESSAGE_GROUPS = {"pr", "issue", "release"}
+GIT_OPTIONS_WITH_VALUE = {"-C", "-c"}
 MESSAGE_FLAGS = ("-m", "--message", "--body", "--title")
 LONG_MESSAGE_PREFIXES = tuple(f"{flag}=" for flag in MESSAGE_FLAGS if flag.startswith("--"))
 
 SUBSTITUTION = "$("
 MAX_NESTING = 6
 ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
+ANSI_C_SIMPLE = {
+    "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
+    "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
+}
+ANSI_C_DIGITS = {"x": (16, 2), "u": (16, 4), "U": (16, 8)}
+OCTAL = "01234567"
+HEX = "0123456789abcdefABCDEF"
+
+
+def take_digits(body, start, alphabet, limit):
+    end = start
+    while end < len(body) and end - start < limit and body[end] in alphabet:
+        end += 1
+    return body[start:end], end
 
 
 def decode_ansi_c(match):
-    try:
-        decoded = codecs.decode(match.group(1), "unicode_escape")
-    except UnicodeDecodeError:
-        decoded = match.group(1)
-    return shlex.quote(decoded)
+    """Decode a $'...' string the way bash does; raises on anything it cannot represent."""
+    body, out, i = match.group(1), [], 0
+    while i < len(body):
+        if body[i] != "\\" or i + 1 == len(body):
+            out.append(body[i])
+            i += 1
+            continue
+        escape, i = body[i + 1], i + 2
+        if escape in ANSI_C_SIMPLE:
+            out.append(ANSI_C_SIMPLE[escape])
+        elif escape in OCTAL:
+            digits, i = take_digits(body, i, OCTAL, 2)
+            out.append(chr(int(escape + digits, 8) & 0xFF))
+        elif escape in ANSI_C_DIGITS:
+            base, limit = ANSI_C_DIGITS[escape]
+            digits, i = take_digits(body, i, HEX, limit)
+            out.append(chr(int(digits, base)) if digits else "\\" + escape)
+        elif escape == "c" and i < len(body):
+            out.append(chr(ord(body[i]) & 0x1F))
+            i += 1
+        else:
+            out.append("\\" + escape)
+    return shlex.quote("".join(out))
 
 
 def tokenize(text):
@@ -123,12 +156,32 @@ def head(segment):
     return command_name(words[0]) if words else ""
 
 
+def message_flags_start(segment):
+    """Index after `git <message subcommand>` or `gh <pr|issue|release>`, or None."""
+    i = 0
+    while i < len(segment) and "=" in segment[i] and not segment[i].startswith("-"):
+        i += 1
+    if i >= len(segment):
+        return None
+    name, i = command_name(segment[i]), i + 1
+    while i < len(segment) and segment[i].startswith("-"):
+        i += 2 if segment[i] in GIT_OPTIONS_WITH_VALUE else 1
+    if i >= len(segment):
+        return None
+    if (name == "git" and segment[i] in GIT_MESSAGE_SUBCOMMANDS) or (
+        name == "gh" and segment[i] in GH_MESSAGE_GROUPS
+    ):
+        return i + 1
+    return None
+
+
 def split_message_bodies(segment):
     """The segment without git/gh message bodies, and the bodies that were removed."""
-    if not MESSAGE_COMMANDS & {command_name(t) for t in segment}:
+    start = message_flags_start(segment)
+    if start is None:
         return segment, []
-    kept, bodies, skip_next = [], [], False
-    for token in segment:
+    kept, bodies, skip_next = list(segment[:start]), [], False
+    for token in segment[start:]:
         if skip_next:
             bodies.append(token)
             skip_next = False
@@ -253,7 +306,10 @@ def main() -> int:
     if payload.get("tool_name") not in (None, "Bash"):
         return 0
     command = payload.get("tool_input", {}).get("command", "")
-    verdict = decide(command)
+    try:
+        verdict = decide(command)
+    except Exception as error:
+        verdict = "ask", f"guard: could not parse this command ({type(error).__name__}), so a human decides."
     if verdict is None:
         return 0
     decision, reason = verdict
