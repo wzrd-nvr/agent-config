@@ -172,6 +172,12 @@ class ShellExpansionBypass(unittest.TestCase):
             "/bin/r[[=m=]] -rf x",
             "/bin/r[[.m.]] -rf x",
             "/bin/[[=r=]][[.m.]] -rf x",
+            "/bin/r[=m=] -rf x",
+            "/bin/r[.m.] -rf x",
+            "/bin/r[[.hyphen.]] -rf x",
+            "/bin/r[[:nonsense:]] -rf x",
+            "/bin/r[[=.=]m] -rf x",
+            "/bin/r[]m] -rf x",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")

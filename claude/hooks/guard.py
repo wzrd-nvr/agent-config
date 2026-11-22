@@ -71,8 +71,6 @@ ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
 MAX_BRACE_EXPANSION_STEPS = 512
 BRACE_SEQUENCE = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
-POSIX_CLASS = re.compile(r"\[:(\w+):\]")
-EQUIVALENCE_OR_COLLATING = re.compile(r"\[([=.])(.+?)\1\]")
 POSIX_CLASSES = {
     "alpha": "a-zA-Z", "alnum": "a-zA-Z0-9", "lower": "a-z", "upper": "A-Z",
     "digit": "0-9", "xdigit": "0-9a-fA-F", "word": "a-zA-Z0-9_",
@@ -284,11 +282,59 @@ def brace_sequence(body, budget):
     return [str(v) for v in values] if numeric else [chr(v) for v in values]
 
 
+def parse_bracket(pattern, start):
+    """Translate the bash bracket expression at `start` for fnmatch.
+
+    Returns (fnmatch text, index after the expression), or None when `[` is
+    a literal. Anything it cannot translate exactly becomes `?`, which
+    matches any character, so the guard errs toward recognizing a command.
+    """
+    i = start + 1
+    negated = i < len(pattern) and pattern[i] in "!^"
+    i += negated
+    members, exact = [], True
+    if i < len(pattern) and pattern[i] == "]":
+        members.append("]")
+        i += 1
+    while i < len(pattern) and pattern[i] != "]":
+        if pattern[i] == "[" and i + 1 < len(pattern) and pattern[i + 1] in ":=.":
+            delimiter = pattern[i + 1]
+            close = pattern.find(delimiter + "]", i + 2)
+            if close == -1:
+                return None
+            name = pattern[i + 2:close]
+            if delimiter == ":" and name in POSIX_CLASSES:
+                members.append(POSIX_CLASSES[name])
+            elif delimiter in "=." and len(name) == 1:
+                members.append(name)
+            else:
+                exact = False
+            i = close + 2
+        else:
+            members.append(pattern[i])
+            i += 1
+    if i >= len(pattern):
+        return None
+    body = "".join(members)
+    if not exact or not body or (body.startswith("!") and not negated):
+        return "?", i + 1
+    return "[" + ("!" if negated else "") + body + "]", i + 1
+
+
 def bash_glob_to_fnmatch(pattern):
-    """Rewrite bash bracket syntax that fnmatch lacks; unknown classes match any letter."""
-    pattern = pattern.replace("[^", "[!")
-    pattern = EQUIVALENCE_OR_COLLATING.sub(r"\2", pattern)
-    return POSIX_CLASS.sub(lambda m: POSIX_CLASSES.get(m.group(1), "a-zA-Z"), pattern)
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern[i] == "[":
+            parsed = parse_bracket(pattern, i)
+            if parsed:
+                text, i = parsed
+                out.append(text)
+                continue
+            out.append("[[]")
+        else:
+            out.append(pattern[i])
+        i += 1
+    return "".join(out)
 
 
 def names_command(word, command):
