@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Run with: python3 ~/agent-config/claude/hooks/test_guard.py"""
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import unittest
+
+GUARD = pathlib.Path(__file__).with_name("guard.py")
+spec = importlib.util.spec_from_file_location("guard", GUARD)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+def decision(command):
+    verdict = guard.decide(command)
+    return verdict[0] if verdict else "allow"
+
+
+class Deny(unittest.TestCase):
+    cases = [
+        "rm -rf build",
+        "rm -fr build",
+        "rm -r -f build",
+        "rm --recursive --force build",
+        "sudo rm -Rf /var/data",
+        "find . -name '*.log' | xargs rm -rf",
+        "find . -type f -exec rm -rf {} +",
+        "find . -name '*.tmp' -delete",
+        "git push --force origin main",
+        "git push -f origin main",
+        "git push -fu origin main",
+        "git push origin +main",
+        "git push --mirror backup",
+        "git reset --hard HEAD~3",
+        "git clean -fdx",
+        'psql -c "DELETE FROM users"',
+        'psql -c "drop table users"',
+        "kubectl delete pod web-1",
+        "terraform destroy",
+        "docker system prune -af",
+        "dd if=/dev/zero of=/dev/disk2",
+        "cat image > /dev/disk2",
+    ]
+
+    def test_destructive_commands_are_denied(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+
+class InspectionShortcutBypass(unittest.TestCase):
+    cases = [
+        "echo $(rm -rf ~/project)",
+        "echo `rm -rf ~/project`",
+        "ls\nrm -rf ~/project",
+        'cat "$(rm -rf ~/project)"',
+        "grep foo x && rm -r -f ~/project",
+    ]
+
+    def test_read_only_head_does_not_hide_destruction(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_read_only_head_does_not_hide_production_commands(self):
+        for command in ["echo $(vercel deploy --prod)", "grep foo x && vercel deploy --prod"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "ask")
+
+
+class MessageBodyBypass(unittest.TestCase):
+    def test_substitution_inside_double_quoted_message_is_checked(self):
+        for command in [
+            'git commit -m "$(rm -rf ~/project)"',
+            'git commit -m "`rm -rf ~/project`"',
+            'gh pr create --title x --body "$(psql -c \'DELETE FROM users\')"',
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_quote_confusion_does_not_hide_a_command(self):
+        command = "echo \"it's -m 'x\" ; rm -rf ~/project ; echo \"'\""
+        self.assertEqual(decision(command), "deny")
+
+
+class Ask(unittest.TestCase):
+    cases = [
+        "vercel deploy --prod",
+        "NODE_ENV=production node migrate.js",
+        "npx prisma migrate deploy",
+        "gh pr merge 12 --squash",
+        "npm publish",
+        "kubectl apply -f deploy.yaml",
+    ]
+
+    def test_production_commands_ask(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "ask")
+
+
+class Allow(unittest.TestCase):
+    cases = [
+        "ls -la",
+        "grep -r production .",
+        "rg -- --prod src",
+        "rm -r build",
+        "rm -f build.log",
+        "git push origin main",
+        "git push --force-with-lease origin feature",
+        "git push -u origin feature",
+        'git commit -m "drop table docs"',
+        "git commit -m 'remove the DELETE FROM example'",
+        'gh issue create --title "rm -rf in setup script" --body "it runs rm -rf on the cache"',
+        "git commit --message='terraform destroy notes'",
+        "find . -name '*.py'",
+        "",
+    ]
+
+    def test_harmless_commands_pass(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "allow")
+
+
+class HookProtocol(unittest.TestCase):
+    def run_hook(self, payload):
+        result = subprocess.run(
+            [sys.executable, str(GUARD)], input=payload, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0)
+        return result.stdout
+
+    def test_denied_command_emits_permission_decision(self):
+        out = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -r -f x"}}))
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_allowed_command_emits_nothing(self):
+        self.assertEqual(self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})), "")
+
+    def test_malformed_input_is_ignored(self):
+        self.assertEqual(self.run_hook("not json"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
