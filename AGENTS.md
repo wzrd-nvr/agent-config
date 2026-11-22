@@ -54,9 +54,9 @@ flag over one that is not. State the rollback path in one line whenever proposin
 something already running.
 
 A freeze, a "don't touch that", or any other restriction stated in conversation is a request that
-can be forgotten. The enforced rule is `~/.claude/hooks/guard.py`, which denies irreversible
-destruction and asks before anything production-touching. If a command is blocked there, propose
-it as a PR or hand the user the command to run; do not route around the guard.
+can be forgotten. The enforced rule is `~/agent-config/claude/hooks/guard.py`, which denies
+irreversible destruction and asks before anything production-touching. If a command is blocked
+there, propose it as a PR or hand the user the command to run; do not route around the guard.
 
 # Response style
 
