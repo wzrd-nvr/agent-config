@@ -252,9 +252,10 @@ def brace_expand(word, budget):
             if depth == 0:
                 body = word[start + 1:i]
                 alternatives = split_top_level_commas(body)
-                if len(alternatives) == 1:
-                    alternatives = brace_sequence(body, budget)
-                if len(alternatives) > 1:
+                sequence = brace_sequence(body, budget) if len(alternatives) == 1 else None
+                if sequence is not None:
+                    alternatives = sequence
+                if len(alternatives) > 1 or sequence is not None:
                     words = []
                     for alternative in alternatives:
                         words.extend(brace_expand(word[:start] + alternative + word[i + 1:], budget))
@@ -263,14 +264,14 @@ def brace_expand(word, budget):
 
 
 def brace_sequence(body, budget):
-    """Expand a bash {a..b} or {a..b..step} sequence; anything else stays a single word."""
+    """Expand a bash {a..b} or {a..b..step} sequence, or return None if `body` is not one."""
     match = BRACE_SEQUENCE.match(body)
     if not match:
-        return [body]
+        return None
     first, last, step = match.groups()
     numeric = first.lstrip("-").isdigit() and last.lstrip("-").isdigit()
     if not numeric and not (first.isalpha() and last.isalpha()):
-        return [body]
+        return None
     low, high = (int(first), int(last)) if numeric else (ord(first), ord(last))
     step = abs(int(step)) if step and int(step) else 1
     count = abs(high - low) // step + 1
@@ -279,7 +280,11 @@ def brace_sequence(body, budget):
         raise ExpansionTooLarge
     direction = 1 if high >= low else -1
     values = range(low, high + direction, step * direction)
-    return [str(v) for v in values] if numeric else [chr(v) for v in values]
+    if not numeric:
+        return [chr(v) for v in values]
+    padded = any(len(e.lstrip("-")) > 1 and e.lstrip("-").startswith("0") for e in (first, last))
+    width = max(len(first), len(last)) if padded else 0
+    return [f"{v:0{width}d}" for v in values]
 
 
 def parse_bracket(pattern, start):

@@ -195,9 +195,18 @@ class ShellExpansionBypass(unittest.TestCase):
             "rm -{q..s}{e..g} x",
             "git push -{e..g} origin main",
             "/bin/r{m..a..3} -rf x",
+            "{r..r}m -rf x",
+            "git push -{f..f} origin main",
+            "rm -{r..r}{f..f} x",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")
+
+    def test_numeric_sequences_zero_pad_like_bash(self):
+        self.assertEqual(guard.brace_sequence("01..03", [100]), ["01", "02", "03"])
+        self.assertEqual(guard.brace_sequence("-01..1", [100]), ["-01", "000", "001"])
+        self.assertEqual(guard.brace_sequence("8..10", [100]), ["8", "9", "10"])
+        self.assertIsNone(guard.brace_sequence("a..3", [100]))
 
     def test_huge_brace_sequence_is_denied_quickly(self):
         start = time.monotonic()
