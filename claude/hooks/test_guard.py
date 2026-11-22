@@ -188,6 +188,8 @@ class ShellExpansionBypass(unittest.TestCase):
             "/bin/r[[=m=]-a] -rf x",
             "/bin/r[a-[=m=]] -rf x",
             "/bin/r[!z-a] -rf x",
+            "/bin/r[[=a=]-k-z] -rf x",
+            "/bin/r[z-a-n] -rf x",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")

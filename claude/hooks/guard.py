@@ -337,8 +337,8 @@ def parse_bracket(pattern, start):
         return None
 
     # Where shells disagree (an equivalence class as a range endpoint, a
-    # reversed range), take the union of the readings. For a negated set a
-    # union would shrink what matches, so the whole bracket matches anything.
+    # reversed range), the readings can regroup the rest of the bracket too,
+    # e.g. [[=a=]-k-z] read as a, -, k-z, so the whole bracket matches anything.
     endpoint_kinds = ("plain", "collating", "equivalence")
     chars, matches_anything, ambiguous, k = set(), False, False, 0
     while k < len(members):
@@ -354,7 +354,6 @@ def parse_bracket(pattern, start):
             low, high = ord(value), ord(end)
             if "equivalence" in (kind, end_kind) or high < low:
                 ambiguous = True
-                chars.update((value, "-", end))
             if abs(high - low) > MAX_BRACKET_RANGE:
                 matches_anything = True
             else:
@@ -369,7 +368,7 @@ def parse_bracket(pattern, start):
             chars.add(value)
         k += 1
 
-    if matches_anything or (negated and (ambiguous or not chars)):
+    if matches_anything or ambiguous or (negated and not chars):
         return ".", i + 1
     if not chars:
         return "(?!)", i + 1
