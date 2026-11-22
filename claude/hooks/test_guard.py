@@ -182,6 +182,22 @@ class ShellExpansionBypass(unittest.TestCase):
         self.assertEqual(decision(command), "deny")
         self.assertLess(time.monotonic() - start, 1.0)
 
+    def test_brace_sequences_are_expanded(self):
+        for command in [
+            "{q..r}m -rf x",
+            "r{l..n} -rf x",
+            "rm -{q..s}{e..g} x",
+            "git push -{e..g} origin main",
+            "/bin/r{m..a..3} -rf x",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_huge_brace_sequence_is_denied_quickly(self):
+        start = time.monotonic()
+        self.assertEqual(decision("echo {1..100000000}"), "deny")
+        self.assertLess(time.monotonic() - start, 1.0)
+
     def test_expansion_past_many_words_is_not_dropped(self):
         command = "echo {" + ",".join(f"w{n}" for n in range(100)) + "} ; {x,rm} -rf y"
         self.assertEqual(decision(command), "deny")
@@ -192,6 +208,8 @@ class ShellExpansionBypass(unittest.TestCase):
             "cp -rf src/* dest",
             "jq '.[] | {a, b}' data.json",
             "mkdir -p src/{lib,test}",
+            "touch file{1..3}.txt",
+            "echo {a..e}",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "allow")

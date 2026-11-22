@@ -70,6 +70,7 @@ MAX_NESTING = 6
 ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
 MAX_BRACE_EXPANSION_STEPS = 512
+BRACE_SEQUENCE = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
 POSIX_CLASS = re.compile(r"\[:(\w+):\]")
 EQUIVALENCE_OR_COLLATING = re.compile(r"\[([=.])(.+?)\1\]")
 POSIX_CLASSES = {
@@ -251,13 +252,36 @@ def brace_expand(word, budget):
         elif c == "}" and depth:
             depth -= 1
             if depth == 0:
-                alternatives = split_top_level_commas(word[start + 1:i])
+                body = word[start + 1:i]
+                alternatives = split_top_level_commas(body)
+                if len(alternatives) == 1:
+                    alternatives = brace_sequence(body, budget)
                 if len(alternatives) > 1:
                     words = []
                     for alternative in alternatives:
                         words.extend(brace_expand(word[:start] + alternative + word[i + 1:], budget))
                     return words
     return [word]
+
+
+def brace_sequence(body, budget):
+    """Expand a bash {a..b} or {a..b..step} sequence; anything else stays a single word."""
+    match = BRACE_SEQUENCE.match(body)
+    if not match:
+        return [body]
+    first, last, step = match.groups()
+    numeric = first.lstrip("-").isdigit() and last.lstrip("-").isdigit()
+    if not numeric and not (first.isalpha() and last.isalpha()):
+        return [body]
+    low, high = (int(first), int(last)) if numeric else (ord(first), ord(last))
+    step = abs(int(step)) if step and int(step) else 1
+    count = abs(high - low) // step + 1
+    budget[0] -= count
+    if budget[0] < 0:
+        raise ExpansionTooLarge
+    direction = 1 if high >= low else -1
+    values = range(low, high + direction, step * direction)
+    return [str(v) for v in values] if numeric else [chr(v) for v in values]
 
 
 def bash_glob_to_fnmatch(pattern):
