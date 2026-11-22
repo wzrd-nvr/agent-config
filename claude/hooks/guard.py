@@ -14,6 +14,7 @@ sandbox: eval, variables used as command names, base64-decoded payloads,
 scripts written to disk and run later, and similar indirection are out of its
 reach.
 """
+import fnmatch
 import json
 import re
 import shlex
@@ -67,6 +68,7 @@ LONG_MESSAGE_PREFIXES = tuple(f"{flag}=" for flag in MESSAGE_FLAGS if flag.start
 SUBSTITUTION = "$("
 MAX_NESTING = 6
 ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
+IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
 ANSI_C_SIMPLE = {
     "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
     "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
@@ -84,7 +86,7 @@ def take_digits(body, start, alphabet, limit):
 
 
 def decode_ansi_c(match):
-    """Decode a $'...' string the way bash does; raises on anything it cannot represent."""
+    """Decode a $'...' string the way bash does, keeping escapes it cannot represent as text."""
     body, out, i = match.group(1), [], 0
     while i < len(body):
         if body[i] != "\\" or i + 1 == len(body):
@@ -100,7 +102,8 @@ def decode_ansi_c(match):
         elif escape in ANSI_C_DIGITS:
             base, limit = ANSI_C_DIGITS[escape]
             digits, i = take_digits(body, i, HEX, limit)
-            out.append(chr(int(digits, base)) if digits else "\\" + escape)
+            code = int(digits, base) if digits else None
+            out.append(chr(code) if code is not None and code <= sys.maxunicode else "\\" + escape + digits)
         elif escape == "c" and i < len(body):
             out.append(chr(ord(body[i]) & 0x1F))
             i += 1
@@ -111,6 +114,7 @@ def decode_ansi_c(match):
 
 def tokenize(text):
     text = ANSI_C_QUOTE.sub(decode_ansi_c, text)
+    text = IFS_EXPANSION.sub(" ", text)
     text = text.replace("\\\n", "").replace("\n", " ; ")
     # Backticks become "$(" so they open a substitution both outside quotes
     # (where "$" and "(" split into separators) and inside double quotes
@@ -203,20 +207,67 @@ def abbreviates(token, option, minimum):
     return token.startswith("--") and len(token) >= minimum and option.startswith(token)
 
 
-def segment_denial(segment):
-    names = [command_name(t) for t in segment]
+def split_top_level_commas(text):
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return parts
 
-    if "rm" in names:
-        args = segment[names.index("rm") + 1:]
+
+def brace_expand(word, limit=64):
+    """Bash comma brace expansion; quoting is already gone, so quoted braces expand too."""
+    depth, start = 0, None
+    for i, c in enumerate(word):
+        if c == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif c == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                alternatives = split_top_level_commas(word[start + 1:i])
+                if len(alternatives) > 1:
+                    words = []
+                    for alternative in alternatives:
+                        words.extend(brace_expand(word[:start] + alternative + word[i + 1:], limit))
+                    return words[:limit]
+    return [word]
+
+
+def names_command(word, command):
+    """Whether this word could run `command`, after globbing and $"..." quoting."""
+    name = command_name(word).lstrip("$")
+    if name == command:
+        return True
+    return name != "*" and any(c in name for c in "*?[") and fnmatch.fnmatchcase(command, name)
+
+
+def find_command(words, command):
+    return next((i for i, word in enumerate(words) if names_command(word, command)), None)
+
+
+def segment_denial(segment):
+    segment = [word for token in segment for word in brace_expand(token)]
+
+    rm = find_command(segment, "rm")
+    if rm is not None:
+        args = segment[rm + 1:]
         recursive = any(abbreviates(t, "--recursive", 3) or set("rR") & set(short_flags(t)) for t in args)
         force = any(abbreviates(t, "--force", 3) or "f" in short_flags(t) for t in args)
         if recursive and force:
             return "recursive force delete"
 
-    if "find" in names and "-delete" in segment:
+    if find_command(segment, "find") is not None and "-delete" in segment:
         return "find -delete"
 
-    if "git" in names and "push" in segment:
+    if find_command(segment, "git") is not None and "push" in segment:
         args = segment[segment.index("push") + 1:]
         if any(
             abbreviates(t, "--force", 3)
@@ -309,7 +360,10 @@ def main() -> int:
     try:
         verdict = decide(command)
     except Exception as error:
-        verdict = "ask", f"guard: could not parse this command ({type(error).__name__}), so a human decides."
+        verdict = "deny", (
+            f"guard: could not check this command ({type(error).__name__}), so it does not run. "
+            f"Simplify it, or hand it to the user to run."
+        )
     if verdict is None:
         return 0
     decision, reason = verdict

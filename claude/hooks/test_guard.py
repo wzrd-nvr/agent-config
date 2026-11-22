@@ -144,6 +144,36 @@ class ThirdReviewBypass(unittest.TestCase):
                 self.assertEqual(decision(command), "allow")
 
 
+class ShellExpansionBypass(unittest.TestCase):
+    cases = [
+        "{rm,-rf,x}",
+        "sudo {rm,-rf,x}",
+        "ssh host {rm,-rf,/srv}",
+        "rm -{r,f} x",
+        "git push {-f,origin,main}",
+        "/bin/r? -rf x",
+        "/bin/r[m] -rf x",
+        "rm${IFS}-rf${IFS}x",
+        "sh -c rm$IFS-rf$IFS/x",
+        '$"rm" -rf x',
+    ]
+
+    def test_expanded_destruction_is_denied(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_ordinary_expansion_passes(self):
+        for command in [
+            "$HOME/.local/bin/cs render",
+            "cp -rf src/* dest",
+            "jq '.[] | {a, b}' data.json",
+            "mkdir -p src/{lib,test}",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "allow")
+
+
 class Ask(unittest.TestCase):
     cases = [
         "vercel deploy --prod",
@@ -202,11 +232,12 @@ class HookProtocol(unittest.TestCase):
     def test_malformed_input_is_ignored(self):
         self.assertEqual(self.run_hook("not json"), "")
 
-    def test_undecodable_ansi_c_string_asks(self):
-        out = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "$'\\UFFFFFFFF' x"}}))
-        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+    def test_undecodable_ansi_c_string_does_not_hide_later_destruction(self):
+        command = "echo $'\\UFFFFFFFF'; rm -rf x"
+        out = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
-    def test_crash_while_deciding_asks_instead_of_allowing(self):
+    def test_crash_while_deciding_denies(self):
         original_decide, original_stdin, original_stdout = guard.decide, sys.stdin, sys.stdout
 
         def broken(command):
@@ -220,7 +251,7 @@ class HookProtocol(unittest.TestCase):
             out = sys.stdout.getvalue()
         finally:
             guard.decide, sys.stdin, sys.stdout = original_decide, original_stdin, original_stdout
-        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":
