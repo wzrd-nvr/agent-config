@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -178,9 +179,30 @@ class ShellExpansionBypass(unittest.TestCase):
             "/bin/r[[:nonsense:]] -rf x",
             "/bin/r[[=.=]m] -rf x",
             "/bin/r[]m] -rf x",
+            "/bin/r[m[=-=]a] -rf x",
+            "/bin/r[z[.-.]m] -rf x",
+            "/bin/r[!a-l] -rf x",
+            "/bin/r[^]a] -rf x",
+            "/bin/r[[:graph:]] -rf x",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")
+
+    def test_bracket_members_are_literal_characters(self):
+        cases = {
+            "r[m[=-=]a]": ["rm", "r-", "ra"],
+            "r[a-c]": ["ra", "rb", "rc"],
+            "r[[=a=]-c]": ["ra", "rb", "rc"],
+            "r[]-]": ["r]", "r-"],
+            "r[!m]": ["ra", "r-"],
+        }
+        for pattern, names in cases.items():
+            regex = guard.bash_glob_to_regex(pattern)
+            for name in names:
+                with self.subTest(pattern=pattern, name=name):
+                    self.assertIsNotNone(re.fullmatch(regex, name))
+        self.assertIsNone(re.fullmatch(guard.bash_glob_to_regex("r[!m]"), "rm"))
+        self.assertIsNone(re.fullmatch(guard.bash_glob_to_regex("r[m[=-=]a]"), "rb"))
 
     def test_huge_brace_expansion_is_denied_quickly(self):
         command = "echo " + "{a,b}" * 40 + " {rm,-rf,x}"

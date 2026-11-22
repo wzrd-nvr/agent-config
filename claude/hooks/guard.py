@@ -14,10 +14,10 @@ sandbox: eval, variables used as command names, base64-decoded payloads,
 scripts written to disk and run later, and similar indirection are out of its
 reach.
 """
-import fnmatch
 import json
 import re
 import shlex
+import string
 import sys
 
 DENY = [
@@ -71,10 +71,19 @@ ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
 MAX_BRACE_EXPANSION_STEPS = 512
 BRACE_SEQUENCE = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+MAX_BRACKET_RANGE = 2048
 POSIX_CLASSES = {
-    "alpha": "a-zA-Z", "alnum": "a-zA-Z0-9", "lower": "a-z", "upper": "A-Z",
-    "digit": "0-9", "xdigit": "0-9a-fA-F", "word": "a-zA-Z0-9_",
-    "space": " \t", "blank": " \t", "punct": "!-/:-@[-`{-~", "cntrl": "\x00-\x1f",
+    "alpha": string.ascii_letters,
+    "alnum": string.ascii_letters + string.digits,
+    "lower": string.ascii_lowercase,
+    "upper": string.ascii_uppercase,
+    "digit": string.digits,
+    "xdigit": string.hexdigits,
+    "word": string.ascii_letters + string.digits + "_",
+    "punct": string.punctuation,
+    "space": " \t\n\r\x0b\x0c",
+    "blank": " \t",
+    "cntrl": "".join(chr(c) for c in range(32)) + "\x7f",
 }
 ANSI_C_SIMPLE = {
     "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
@@ -288,56 +297,93 @@ def brace_sequence(body, budget):
 
 
 def parse_bracket(pattern, start):
-    """Translate the bash bracket expression at `start` for fnmatch.
+    """Translate the bash bracket expression at `start` into a regex character class.
 
-    Returns (fnmatch text, index after the expression), or None when `[` is
-    a literal. Anything it cannot translate exactly becomes `?`, which
-    matches any character, so the guard errs toward recognizing a command.
+    Returns (regex, index after the expression), or None when `[` is a
+    literal. Members are collected as explicit characters and escaped one by
+    one, so no member can change the meaning of another. Anything it cannot
+    translate exactly becomes `.`, which matches any character, so the guard
+    errs toward recognizing a command.
     """
     i = start + 1
     negated = i < len(pattern) and pattern[i] in "!^"
     i += negated
-    members, exact = [], True
-    if i < len(pattern) and pattern[i] == "]":
-        members.append("]")
-        i += 1
-    while i < len(pattern) and pattern[i] != "]":
+    # ("plain", c) can take part in a range; ("literal", c) came from [=c=] or
+    # [.c.] and is always just that character; ("set", chars); ("any", None).
+    members = []
+    first = True
+    while i < len(pattern) and (pattern[i] != "]" or first):
+        first = False
         if pattern[i] == "[" and i + 1 < len(pattern) and pattern[i + 1] in ":=.":
             delimiter = pattern[i + 1]
             close = pattern.find(delimiter + "]", i + 2)
             if close == -1:
                 return None
             name = pattern[i + 2:close]
-            if delimiter == ":" and name in POSIX_CLASSES:
-                members.append(POSIX_CLASSES[name])
-            elif delimiter in "=." and len(name) == 1:
-                members.append(name)
+            if delimiter == ":":
+                chars = POSIX_CLASSES.get(name)
+                members.append(("set", chars) if chars else ("any", None))
+            elif len(name) == 1:
+                members.append(("literal", name))
             else:
-                exact = False
+                members.append(("any", None))
             i = close + 2
         else:
-            members.append(pattern[i])
+            members.append(("plain", pattern[i]))
             i += 1
     if i >= len(pattern):
         return None
-    body = "".join(members)
-    if not exact or not body or (body.startswith("!") and not negated):
-        return "?", i + 1
-    return "[" + ("!" if negated else "") + body + "]", i + 1
+
+    chars, matches_anything, k = set(), False, 0
+    while k < len(members):
+        kind, value = members[k]
+        is_range = (
+            kind in ("plain", "literal")
+            and k + 2 < len(members)
+            and members[k + 1] == ("plain", "-")
+            and members[k + 2][0] in ("plain", "literal")
+        )
+        if is_range:
+            low, high = ord(value), ord(members[k + 2][1])
+            if high - low > MAX_BRACKET_RANGE:
+                matches_anything = True
+            else:
+                chars.update(chr(c) for c in range(low, high + 1))
+            k += 3
+            continue
+        if kind == "any":
+            matches_anything = True
+        elif kind == "set":
+            chars.update(value)
+        else:
+            chars.add(value)
+        k += 1
+
+    if matches_anything or (negated and not chars):
+        return ".", i + 1
+    if not chars:
+        return "(?!)", i + 1
+    body = "".join(re.escape(c) for c in sorted(chars))
+    return "[" + ("^" if negated else "") + body + "]", i + 1
 
 
-def bash_glob_to_fnmatch(pattern):
+def bash_glob_to_regex(pattern):
     out, i = [], 0
     while i < len(pattern):
-        if pattern[i] == "[":
+        c = pattern[i]
+        if c == "[":
             parsed = parse_bracket(pattern, i)
             if parsed:
                 text, i = parsed
                 out.append(text)
                 continue
-            out.append("[[]")
+            out.append(re.escape(c))
+        elif c == "*":
+            out.append(".*")
+        elif c == "?":
+            out.append(".")
         else:
-            out.append(pattern[i])
+            out.append(re.escape(c))
         i += 1
     return "".join(out)
 
@@ -350,7 +396,7 @@ def names_command(word, command):
     return (
         name != "*"
         and any(c in name for c in "*?[")
-        and fnmatch.fnmatchcase(command, bash_glob_to_fnmatch(name))
+        and re.fullmatch(bash_glob_to_regex(name), command, re.DOTALL) is not None
     )
 
 
