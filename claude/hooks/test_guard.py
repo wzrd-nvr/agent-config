@@ -6,6 +6,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 import unittest
 
 GUARD = pathlib.Path(__file__).with_name("guard.py")
@@ -162,6 +163,21 @@ class ShellExpansionBypass(unittest.TestCase):
         for command in self.cases:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")
+
+    def test_bash_bracket_globs_are_matched(self):
+        for command in ["/bin/r[^x] -rf x", "/bin/r[[:alpha:]] -rf x", "/bin/[[:lower:]]m -rf x"]:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_huge_brace_expansion_is_denied_quickly(self):
+        command = "echo " + "{a,b}" * 40 + " {rm,-rf,x}"
+        start = time.monotonic()
+        self.assertEqual(decision(command), "deny")
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_expansion_past_many_words_is_not_dropped(self):
+        command = "echo {" + ",".join(f"w{n}" for n in range(100)) + "} ; {x,rm} -rf y"
+        self.assertEqual(decision(command), "deny")
 
     def test_ordinary_expansion_passes(self):
         for command in [

@@ -69,6 +69,13 @@ SUBSTITUTION = "$("
 MAX_NESTING = 6
 ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
+MAX_BRACE_EXPANSION_STEPS = 512
+POSIX_CLASS = re.compile(r"\[:(\w+):\]")
+POSIX_CLASSES = {
+    "alpha": "a-zA-Z", "alnum": "a-zA-Z0-9", "lower": "a-z", "upper": "A-Z",
+    "digit": "0-9", "xdigit": "0-9a-fA-F", "word": "a-zA-Z0-9_",
+    "space": " \t", "blank": " \t", "punct": "!-/:-@[-`{-~", "cntrl": "\x00-\x1f",
+}
 ANSI_C_SIMPLE = {
     "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
     "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
@@ -221,8 +228,19 @@ def split_top_level_commas(text):
     return parts
 
 
-def brace_expand(word, limit=64):
-    """Bash comma brace expansion; quoting is already gone, so quoted braces expand too."""
+class ExpansionTooLarge(Exception):
+    pass
+
+
+def brace_expand(word, budget):
+    """Bash comma brace expansion; quoting is already gone, so quoted braces expand too.
+
+    `budget` is a one-item list shared across the whole segment, so the total
+    work is bounded no matter how the braces nest or repeat.
+    """
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise ExpansionTooLarge
     depth, start = 0, None
     for i, c in enumerate(word):
         if c == "{":
@@ -236,9 +254,15 @@ def brace_expand(word, limit=64):
                 if len(alternatives) > 1:
                     words = []
                     for alternative in alternatives:
-                        words.extend(brace_expand(word[:start] + alternative + word[i + 1:], limit))
-                    return words[:limit]
+                        words.extend(brace_expand(word[:start] + alternative + word[i + 1:], budget))
+                    return words
     return [word]
+
+
+def bash_glob_to_fnmatch(pattern):
+    """Rewrite bash bracket syntax that fnmatch lacks; unknown classes match any letter."""
+    pattern = pattern.replace("[^", "[!")
+    return POSIX_CLASS.sub(lambda m: POSIX_CLASSES.get(m.group(1), "a-zA-Z"), pattern)
 
 
 def names_command(word, command):
@@ -246,7 +270,11 @@ def names_command(word, command):
     name = command_name(word).lstrip("$")
     if name == command:
         return True
-    return name != "*" and any(c in name for c in "*?[") and fnmatch.fnmatchcase(command, name)
+    return (
+        name != "*"
+        and any(c in name for c in "*?[")
+        and fnmatch.fnmatchcase(command, bash_glob_to_fnmatch(name))
+    )
 
 
 def find_command(words, command):
@@ -254,7 +282,11 @@ def find_command(words, command):
 
 
 def segment_denial(segment):
-    segment = [word for token in segment for word in brace_expand(token)]
+    budget = [MAX_BRACE_EXPANSION_STEPS]
+    try:
+        segment = [word for token in segment for word in brace_expand(token, budget)]
+    except ExpansionTooLarge:
+        return "brace expansion too large to check"
 
     rm = find_command(segment, "rm")
     if rm is not None:
