@@ -36,6 +36,28 @@ reproduction — don't fix it inline.
 Before reporting work complete, run the project's checks and quote the output. Codex reviews
 this afterward.
 
+Never edit or weaken a test to make it pass. Add tests; do not delete assertions, loosen a
+matcher, or mark a test skipped in order to get green. If a test is genuinely wrong, say so and
+propose that change on its own.
+
+Retry budget is three attempts per failing check. After that, stop and report what was tried and
+what each attempt produced, rather than continuing to guess.
+
+# Live systems
+
+Investigate, propose, verify, and explain; leave the decision about what to change in production,
+and when, to a human. Every claim in a diagnosis names the log line, metric, commit, or file it
+came from — an unsourced cause is a guess and should be labelled as one.
+
+Prefer a revert over a fix-forward for any user-facing regression, and prefer a change behind a
+flag over one that is not. State the rollback path in one line whenever proposing a change to
+something already running.
+
+A freeze, a "don't touch that", or any other restriction stated in conversation is a request that
+can be forgotten. The enforced rule is `~/.claude/hooks/guard.py`, which denies irreversible
+destruction and asks before anything production-touching. If a command is blocked there, propose
+it as a PR or hand the user the command to run; do not route around the guard.
+
 # Response style
 
 Respond terse. All technical substance stays. Only fluff dies.
