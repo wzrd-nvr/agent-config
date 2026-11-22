@@ -184,6 +184,12 @@ class ShellExpansionBypass(unittest.TestCase):
             "/bin/r[!a-l] -rf x",
             "/bin/r[^]a] -rf x",
             "/bin/r[[:graph:]] -rf x",
+            "/bin/r[z-a] -rf x",
+            "/bin/r[[=m=]-a] -rf x",
+            "/bin/r[a-[=m=]] -rf x",
+            "/bin/r[!z-a] -rf x",
+            "/bin/r[[=a=]-k-z] -rf x",
+            "/bin/r[z-a-n] -rf x",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")
@@ -202,6 +208,20 @@ class ShellExpansionBypass(unittest.TestCase):
                 with self.subTest(pattern=pattern, name=name):
                     self.assertIsNotNone(re.fullmatch(regex, name))
         self.assertIsNone(re.fullmatch(guard.bash_glob_to_regex("r[!m]"), "rm"))
+
+    def test_ranges_shells_disagree_on_match_every_reading(self):
+        cases = {
+            "r[[=a=]-c]": ["ra", "rb", "rc", "r-"],
+            "r[a-[=c=]]": ["ra", "rb", "rc", "r-"],
+            "r[m-a]": ["rm", "ra", "rf", "r-"],
+            "r[![=a=]-c]": ["ra", "r-", "rz"],
+            "r[!m-a]": ["rm", "rz"],
+        }
+        for pattern, names in cases.items():
+            regex = guard.bash_glob_to_regex(pattern)
+            for name in names:
+                with self.subTest(pattern=pattern, name=name):
+                    self.assertIsNotNone(re.fullmatch(regex, name))
         self.assertIsNone(re.fullmatch(guard.bash_glob_to_regex("r[m[=-=]a]"), "rb"))
 
     def test_huge_brace_expansion_is_denied_quickly(self):
