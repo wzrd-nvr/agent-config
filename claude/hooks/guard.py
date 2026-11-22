@@ -71,6 +71,7 @@ ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
 IFS_EXPANSION = re.compile(r"\$\{IFS\}|\$IFS\b")
 MAX_BRACE_EXPANSION_STEPS = 512
 POSIX_CLASS = re.compile(r"\[:(\w+):\]")
+EQUIVALENCE_OR_COLLATING = re.compile(r"\[([=.])(.+?)\1\]")
 POSIX_CLASSES = {
     "alpha": "a-zA-Z", "alnum": "a-zA-Z0-9", "lower": "a-z", "upper": "A-Z",
     "digit": "0-9", "xdigit": "0-9a-fA-F", "word": "a-zA-Z0-9_",
@@ -262,6 +263,7 @@ def brace_expand(word, budget):
 def bash_glob_to_fnmatch(pattern):
     """Rewrite bash bracket syntax that fnmatch lacks; unknown classes match any letter."""
     pattern = pattern.replace("[^", "[!")
+    pattern = EQUIVALENCE_OR_COLLATING.sub(r"\2", pattern)
     return POSIX_CLASS.sub(lambda m: POSIX_CLASSES.get(m.group(1), "a-zA-Z"), pattern)
 
 

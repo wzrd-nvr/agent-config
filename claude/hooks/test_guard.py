@@ -165,7 +165,14 @@ class ShellExpansionBypass(unittest.TestCase):
                 self.assertEqual(decision(command), "deny")
 
     def test_bash_bracket_globs_are_matched(self):
-        for command in ["/bin/r[^x] -rf x", "/bin/r[[:alpha:]] -rf x", "/bin/[[:lower:]]m -rf x"]:
+        for command in [
+            "/bin/r[^x] -rf x",
+            "/bin/r[[:alpha:]] -rf x",
+            "/bin/[[:lower:]]m -rf x",
+            "/bin/r[[=m=]] -rf x",
+            "/bin/r[[.m.]] -rf x",
+            "/bin/[[=r=]][[.m.]] -rf x",
+        ]:
             with self.subTest(command=command):
                 self.assertEqual(decision(command), "deny")
 
