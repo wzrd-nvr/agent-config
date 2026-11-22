@@ -10,9 +10,11 @@ a prompt is a request, a rule enforced in the call path is a rule. A freeze
 that only exists in the conversation is not a freeze.
 
 This is a best-effort tripwire for agent mistakes and steered agents, not a
-sandbox: eval, base64-decoded payloads, scripts written to disk and run later,
-and similar indirection are out of its reach.
+sandbox: eval, variables used as command names, base64-decoded payloads,
+scripts written to disk and run later, and similar indirection are out of its
+reach.
 """
+import codecs
 import json
 import re
 import shlex
@@ -53,21 +55,37 @@ READ_ONLY = {
 }
 UNSAFE_FLAGS = {"-i", "--in-place", "-delete", "-exec"}
 
-# Commit and issue bodies are prose, not commands: a message containing the
-# words "delete from" is not a deletion. Command substitutions inside them are
-# still extracted and checked, because the shell runs those.
+# Commit, PR and issue bodies are prose, not commands: a message containing
+# the words "delete from" is not a deletion. Only git and gh get this
+# exemption, and command substitutions inside a body are still checked,
+# because the shell runs those.
+MESSAGE_COMMANDS = {"git", "gh"}
 MESSAGE_FLAGS = ("-m", "--message", "--body", "--title")
+LONG_MESSAGE_PREFIXES = tuple(f"{flag}=" for flag in MESSAGE_FLAGS if flag.startswith("--"))
+
 SUBSTITUTION = "$("
-MAX_NESTING = 5
+MAX_NESTING = 6
+ANSI_C_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'")
+
+
+def decode_ansi_c(match):
+    try:
+        decoded = codecs.decode(match.group(1), "unicode_escape")
+    except UnicodeDecodeError:
+        decoded = match.group(1)
+    return shlex.quote(decoded)
 
 
 def tokenize(text):
+    text = ANSI_C_QUOTE.sub(decode_ansi_c, text)
+    text = text.replace("\\\n", "").replace("\n", " ; ")
     # Backticks become "$(" so they open a substitution both outside quotes
     # (where "$" and "(" split into separators) and inside double quotes
     # (where the token keeps "$(" and is checked recursively).
-    text = text.replace("\n", " ; ").replace("`", f" {SUBSTITUTION} ")
+    text = text.replace("`", f" {SUBSTITUTION} ")
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
         return list(lexer)
     except ValueError:
@@ -78,43 +96,20 @@ def is_separator(token):
     return token == "$" or all(c in "();<>|&" for c in token)
 
 
-def token_lists(command, depth=0):
-    """The command's tokens, then the tokens of every quoted substitution in it."""
-    tokens = tokenize(command)
-    lists = [tokens]
-    if depth < MAX_NESTING:
-        for token in tokens:
-            if SUBSTITUTION in token and not is_separator(token):
-                lists.extend(token_lists(token, depth + 1))
-    return lists
-
-
-def drop_message_bodies(tokens):
-    kept, skip_next = [], False
-    for token in tokens:
-        if skip_next:
-            skip_next = False
-            continue
-        if token in MESSAGE_FLAGS:
-            skip_next = True
-        elif token.startswith(tuple(f"{flag}=" for flag in MESSAGE_FLAGS if flag.startswith("--"))):
-            continue
-        kept.append(token)
-    return kept
-
-
 def split_segments(tokens):
-    segments, current = [], []
+    """Commands between shell operators; each operator kept as its own one-token list."""
+    parts, current = [], []
     for token in tokens:
         if is_separator(token):
             if current:
-                segments.append(current)
+                parts.append(current)
+            parts.append([token])
             current = []
         else:
             current.append(token)
     if current:
-        segments.append(current)
-    return segments
+        parts.append(current)
+    return parts
 
 
 def command_name(token):
@@ -128,8 +123,31 @@ def head(segment):
     return command_name(words[0]) if words else ""
 
 
+def split_message_bodies(segment):
+    """The segment without git/gh message bodies, and the bodies that were removed."""
+    if not MESSAGE_COMMANDS & {command_name(t) for t in segment}:
+        return segment, []
+    kept, bodies, skip_next = [], [], False
+    for token in segment:
+        if skip_next:
+            bodies.append(token)
+            skip_next = False
+        elif token in MESSAGE_FLAGS:
+            kept.append(token)
+            skip_next = True
+        elif token.startswith(LONG_MESSAGE_PREFIXES):
+            bodies.append(token.split("=", 1)[1])
+        else:
+            kept.append(token)
+    return kept, bodies
+
+
 def short_flags(token):
     return token[1:] if token.startswith("-") and not token.startswith("--") else ""
+
+
+def abbreviates(token, option, minimum):
+    return token.startswith("--") and len(token) >= minimum and option.startswith(token)
 
 
 def segment_denial(segment):
@@ -137,8 +155,8 @@ def segment_denial(segment):
 
     if "rm" in names:
         args = segment[names.index("rm") + 1:]
-        recursive = any(t == "--recursive" or set("rR") & set(short_flags(t)) for t in args)
-        force = any(t == "--force" or "f" in short_flags(t) for t in args)
+        recursive = any(abbreviates(t, "--recursive", 3) or set("rR") & set(short_flags(t)) for t in args)
+        force = any(abbreviates(t, "--force", 3) or "f" in short_flags(t) for t in args)
         if recursive and force:
             return "recursive force delete"
 
@@ -148,7 +166,8 @@ def segment_denial(segment):
     if "git" in names and "push" in segment:
         args = segment[segment.index("push") + 1:]
         if any(
-            t in ("--force", "--mirror")
+            abbreviates(t, "--force", 3)
+            or abbreviates(t, "--mirror", 4)
             or "f" in short_flags(t)
             or (t.startswith("+") and len(t) > 1)
             for t in args
@@ -162,33 +181,65 @@ def is_inspection(segment):
     return head(segment) in READ_ONLY and not UNSAFE_FLAGS & set(segment)
 
 
+def needs_nested_check(token):
+    return not is_separator(token) and (SUBSTITUTION in token or any(c.isspace() for c in token))
+
+
+def check(command, depth=0, ask_allowed=True):
+    """Return (deny_label, ask_label) for this command and every command nested in its arguments."""
+    if depth > MAX_NESTING:
+        return "command nested too deeply to check", None
+
+    parts = split_segments(tokenize(command))
+    nested = []
+    kept_parts = []
+    ask = None
+    for part in parts:
+        if is_separator(part[0]):
+            kept_parts.append(part)
+            continue
+        segment, bodies = split_message_bodies(part)
+        kept_parts.append(segment)
+
+        label = segment_denial(segment)
+        if label:
+            return label, None
+
+        inspection = is_inspection(segment)
+        if ask_allowed and not inspection and ask is None:
+            segment_text = " ".join(segment)
+            ask = next((label for pattern, label in ASK if re.search(pattern, segment_text, re.IGNORECASE)), None)
+
+        # An argument with spaces may be a command run by sh -c, ssh, xargs and
+        # the like. Inside a read-only segment it is usually just a search
+        # pattern, so only a substitution there can reach the ASK tier.
+        for token in segment:
+            if needs_nested_check(token):
+                nested.append((token, ask_allowed and (not inspection or SUBSTITUTION in token)))
+        nested.extend((body, ask_allowed) for body in bodies if SUBSTITUTION in body)
+
+    text = " ".join(token for part in kept_parts for token in part)
+    label = next((label for pattern, label in DENY if re.search(pattern, text, re.IGNORECASE)), None)
+    if label:
+        return label, None
+
+    for token, nested_ask_allowed in nested:
+        nested_deny, nested_ask = check(token, depth + 1, nested_ask_allowed)
+        if nested_deny:
+            return nested_deny, None
+        ask = ask or nested_ask
+    return None, ask
+
+
 def decide(cmd: str):
     if not cmd.strip():
         return None
-    ask = None
-    for tokens in token_lists(cmd):
-        tokens = drop_message_bodies(tokens)
-        segments = split_segments(tokens)
-        text = " ".join(tokens)
-
-        label = next((label for s in segments if (label := segment_denial(s))), None)
-        if label is None:
-            label = next((label for pattern, label in DENY if re.search(pattern, text, re.IGNORECASE)), None)
-        if label is not None:
-            return "deny", (
-                f"guard: blocked {label}. This is irreversible, so it does not run from an agent "
-                f"call path. Propose it as a PR, a migration plan, or a command for the user to run."
-            )
-
-        if ask is None:
-            for segment in segments:
-                if is_inspection(segment):
-                    continue
-                segment_text = " ".join(segment)
-                ask = next((label for pattern, label in ASK if re.search(pattern, segment_text, re.IGNORECASE)), None)
-                if ask:
-                    break
-
+    deny, ask = check(cmd)
+    if deny:
+        return "deny", (
+            f"guard: blocked {deny}. This is irreversible, so it does not run from an agent "
+            f"call path. Propose it as a PR, a migration plan, or a command for the user to run."
+        )
     if ask:
         return "ask", f"guard: {ask}. Production-touching, so it needs an explicit human yes."
     return None

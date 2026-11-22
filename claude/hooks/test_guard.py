@@ -85,6 +85,35 @@ class MessageBodyBypass(unittest.TestCase):
         self.assertEqual(decision(command), "deny")
 
 
+class SecondReviewBypass(unittest.TestCase):
+    cases = [
+        "sh -c 'rm -rf x'",
+        'bash -c "git push -f origin main"',
+        "ssh host 'rm -rf /srv/data'",
+        "timeout 5 sh -c 'psql -c \"DELETE FROM users\"'",
+        "ls # note\nrm -rf x",
+        "ls \\\n; rm -rf x",
+        "r\\\nm -rf x",
+        "rm --rec --forc x",
+        "git push --mir backup",
+        "$'\\x72m' -rf x",
+    ]
+
+    def test_nested_and_disguised_destruction_is_denied(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_message_flag_on_other_commands_does_not_hide_production_flag(self):
+        self.assertEqual(decision("vercel deploy -m --prod"), "ask")
+
+    def test_nested_production_command_asks(self):
+        self.assertEqual(decision("sh -c 'vercel deploy --prod'"), "ask")
+
+    def test_quoted_search_pattern_is_still_inspection(self):
+        self.assertEqual(decision('grep "deploy --prod" src'), "allow")
+
+
 class Ask(unittest.TestCase):
     cases = [
         "vercel deploy --prod",
