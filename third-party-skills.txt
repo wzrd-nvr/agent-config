@@ -5,3 +5,6 @@ vercel-react-best-practices  vercel-labs/agent-skills
 vercel-react-native-skills   vercel-labs/agent-skills
 web-design-guidelines        vercel-labs/agent-skills
 find-skills                  vercel-labs/skills
+correct                      backnotprop/pstack
+create-verification-skill    backnotprop/pstack
+maintain-verification-skill  backnotprop/pstack
