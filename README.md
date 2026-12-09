@@ -14,6 +14,7 @@ keys.txt           names of the API keys agents expect (never the values)
 keys.sh            stores those keys on this machine
 third-party-skills.txt  skills installed from other repos with the skills CLI
 link.sh            creates the symlinks, then runs machine.sh
+ci/check_config.py static checks that CI runs with every test suite (.github/workflows/checks.yml)
 ```
 
 ## Set up a new machine

@@ -58,6 +58,24 @@ can be forgotten. The enforced rule is `~/agent-config/claude/hooks/guard.py`, w
 irreversible destruction and asks before anything production-touching. If a command is blocked
 there, propose it as a PR or hand the user the command to run; do not route around the guard.
 
+# Corrections become checks
+
+When the user corrects the same mistake twice, propose a check that makes it fail instead of
+another instruction: a hook in `~/agent-config/claude/hooks/`, or a lint rule, type, or test in the
+project. Write an instruction only for a judgment call no check can make. A check's message names
+the fix, not only the fault.
+
+These rules are enforced in Claude Code by hooks; other agents follow the prose:
+
+| Rule | Enforced by |
+| --- | --- |
+| No irreversible destruction; ask before production | `guard.py` deny and ask tiers |
+| Ask before adding a dependency | `guard.py` ask tier |
+| Never print a key | `guard.py` deny tier, `Read(~/.agent-keys)` deny |
+| Never weaken a test | `test_integrity.py` asks on skips and removed assertions |
+| Run checks before reporting done | `verify_before_stop.py` blocks a stop after unchecked edits |
+| Comments only when non-obvious | `comment_nudge.py` reminds, never blocks |
+
 # Response style
 
 Respond terse. All technical substance stays. Only fluff dies.

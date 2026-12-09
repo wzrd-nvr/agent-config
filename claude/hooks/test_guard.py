@@ -288,6 +288,54 @@ class Ask(unittest.TestCase):
                 self.assertEqual(decision(command), "ask")
 
 
+class Secret(unittest.TestCase):
+    cases = [
+        "cat ~/.agent-keys",
+        "tail -n 5 /Users/me/.agent-keys",
+        "base64 ~/.agent-keys | pbcopy",
+        "env",
+        "env | grep KEY",
+        "printenv",
+        "printenv TYPESAFE_API_KEY",
+        "echo $TYPESAFE_API_KEY",
+        'echo "${GITHUB_TOKEN}"',
+        "source ~/.agent-keys && echo $TYPESAFE_API_KEY",
+        "ls && export -p",
+    ]
+
+    def test_printing_keys_is_denied(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "deny")
+
+    def test_denial_says_how_to_use_the_key(self):
+        self.assertIn("source ~/.agent-keys", guard.decide("printenv")[1])
+
+
+class AddDependency(unittest.TestCase):
+    cases = [
+        "npm install lodash",
+        "npm i -D vitest",
+        "pnpm add zod",
+        "yarn add react",
+        "bun add hono",
+        "pip install requests",
+        "python3 -m pip install --user rich",
+        "uv add httpx",
+        "poetry add django",
+        "cargo add serde",
+        "go get github.com/pkg/errors",
+    ]
+
+    def test_adding_a_dependency_asks(self):
+        for command in self.cases:
+            with self.subTest(command=command):
+                self.assertEqual(decision(command), "ask")
+
+    def test_ask_says_why_a_dependency_needs_a_yes(self):
+        self.assertIn("dependency", guard.decide("pnpm add zod")[1])
+
+
 class Allow(unittest.TestCase):
     cases = [
         "ls -la",
@@ -303,6 +351,16 @@ class Allow(unittest.TestCase):
         'gh issue create --title "rm -rf in setup script" --body "it runs rm -rf on the cache"',
         "git commit --message='terraform destroy notes'",
         "find . -name '*.py'",
+        "npm install",
+        "npm ci",
+        "pnpm install",
+        "pip install -r requirements.txt",
+        "pip install -e .",
+        "source ~/.agent-keys",
+        "source ~/.agent-keys; echo ${#TYPESAFE_API_KEY}",
+        "env NODE_OPTIONS=--inspect node app.js",
+        "echo $PATH",
+        "grep -n agent-keys README.md",
         "",
     ]
 

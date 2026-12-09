@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """PreToolUse guard for Bash commands.
 
-Two tiers:
-  deny — irreversible destruction of data or infrastructure. Never runs.
-  ask  — touches production. Falls back to a human prompt even in auto mode.
+Tiers:
+  deny   — irreversible destruction of data or infrastructure. Never runs.
+  secret — prints an API key or the key file. Never runs.
+  ask    — touches production, or adds a dependency. Falls back to a human
+           prompt even in auto mode.
 
 The point of putting this in a hook rather than in CLAUDE.md: a rule written in
 a prompt is a request, a rule enforced in the call path is a rule. A freeze
@@ -33,6 +35,23 @@ DENY = [
     (r"\bdd\s+.*\bof=/dev/", "raw device write"),
     (r"\bmkfs(\.|\s)", "filesystem format"),
     (r">\s*/dev/(sd|nvme|disk)", "raw device write"),
+]
+
+# Key values live in ~/.agent-keys and the environment. Sourcing the file and
+# measuring a key (${#NAME}) stay allowed; printing either does not.
+SECRET_NAME = r"\w*(KEY|TOKEN|SECRET|PASSWORD)\w*"
+SECRET = [
+    (r"\b(cat|bat|less|more|head|tail|nl|strings|xxd|od|hexdump|base64|cp|scp)\b[^;|&]*\.agent-keys\b", "reading the key file"),
+    (r"(^|[;|&(]\s*)(env|printenv|export\s+-p)\s*($|[;|&)])", "printing the whole environment"),
+    (rf"\bprintenv\s+{SECRET_NAME}", "printing an API key"),
+    (rf"\b(echo|printf)\b[^;|&]*\$\{{?(?!#){SECRET_NAME}", "printing an API key"),
+]
+
+PACKAGE_ASK = [
+    (r"\bnpm\s+(install|i|add)\b(\s+-\S+)*\s+[^-\s]", "npm package install"),
+    (r"\b(pnpm|yarn|bun)\s+add\b", "package add"),
+    (r"\bpip3?\s+install\b(?!.*\s-[rce]\b)(\s+-\S+)*\s+[^-\s]", "pip package install"),
+    (r"\b(uv|poetry|cargo)\s+add\b|\buv\s+pip\s+install\b|\bgo\s+get\b|\bgem\s+install\b", "package add"),
 ]
 
 ASK = [
@@ -476,7 +495,7 @@ def check(command, depth=0, ask_allowed=True):
         inspection = is_inspection(segment)
         if ask_allowed and not inspection and ask is None:
             segment_text = " ".join(segment)
-            ask = next((label for pattern, label in ASK if re.search(pattern, segment_text, re.IGNORECASE)), None)
+            ask = next((label for pattern, label in ASK + PACKAGE_ASK if re.search(pattern, segment_text, re.IGNORECASE)), None)
 
         # An argument with spaces may be a command run by sh -c, ssh, xargs and
         # the like. Inside a read-only segment it is usually just a search
@@ -487,7 +506,7 @@ def check(command, depth=0, ask_allowed=True):
         nested.extend((body, ask_allowed) for body in bodies if SUBSTITUTION in body)
 
     text = " ".join(token for part in kept_parts for token in part)
-    label = next((label for pattern, label in DENY if re.search(pattern, text, re.IGNORECASE)), None)
+    label = next((label for pattern, label in DENY + SECRET if re.search(pattern, text, re.IGNORECASE)), None)
     if label:
         return label, None
 
@@ -503,10 +522,20 @@ def decide(cmd: str):
     if not cmd.strip():
         return None
     deny, ask = check(cmd)
+    if deny in {label for _, label in SECRET}:
+        return "deny", (
+            f"guard: blocked {deny}. Key values never go into a transcript. "
+            f"Run `source ~/.agent-keys` and use the variable, or check it with `echo ${{#NAME}}`."
+        )
     if deny:
         return "deny", (
             f"guard: blocked {deny}. This is irreversible, so it does not run from an agent "
             f"call path. Propose it as a PR, a migration plan, or a command for the user to run."
+        )
+    if ask in {label for _, label in PACKAGE_ASK}:
+        return "ask", (
+            f"guard: {ask}. A new dependency needs a human yes. Say why the repo's code, "
+            f"the stdlib, or an installed dependency can't do this."
         )
     if ask:
         return "ask", f"guard: {ask}. Production-touching, so it needs an explicit human yes."
