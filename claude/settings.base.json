@@ -7,7 +7,8 @@
       "Bash(git push --force-with-lease:*)",
       "Bash(git push -f:*)",
       "Bash(git reset --hard:*)",
-      "Bash(chmod 777:*)"
+      "Bash(chmod 777:*)",
+      "Read(~/.agent-keys)"
     ],
     "defaultMode": "auto"
   },
@@ -23,6 +24,15 @@
             "statusMessage": "Formatting with prettier"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/agent-config/claude/hooks/comment_nudge.py"
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -33,6 +43,26 @@
             "type": "command",
             "command": "python3 ~/agent-config/claude/hooks/guard.py",
             "statusMessage": "Checking command against guard"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/agent-config/claude/hooks/test_integrity.py",
+            "statusMessage": "Checking test edits"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/agent-config/claude/hooks/verify_before_stop.py"
           }
         ]
       }
